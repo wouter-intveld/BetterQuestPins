@@ -468,6 +468,14 @@ local MAX_LINES = 10
 
 BetterQuestPinsPinMixin = CreateFromMixins(MapCanvasPinMixin)
 
+-- The map sets which mouse buttons fall through a pin as it hands one out, and in
+-- combat that call is blocked for addons (opening the map mid-fight). Skip it
+-- then: a pin made in combat just keeps its buttons until the next redraw.
+local SetPassThrough = getmetatable(CreateFrame("Button")).__index.SetPassThroughButtons
+function BetterQuestPinsPinMixin:SetPassThroughButtons(...)
+    if not InCombatLockdown() then SetPassThrough(self, ...) end
+end
+
 -- Pin frames the map has made from the template: it keeps every one for reuse, and
 -- each carries a copy of the pin mixin's methods, so they are most of the memory in use.
 local pinFrames = 0
