@@ -22,6 +22,11 @@
 ## SavedVariables: BetterQuestPinsDB
 ## IconTexture: Interface\AddOns\BetterQuestPins\icon
 
+libs\LibStub\LibStub.lua
+libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+libs\HereBeDragons\HereBeDragons-2.0.lua
+libs\HereBeDragons\HereBeDragons-Pins-2.0.lua
+
 Blacklist.lua
 Trainers.lua
-BetterQuestPins.xml
+BetterQuestPins.lua

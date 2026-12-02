@@ -21,9 +21,10 @@ World of Warcraft Forever client.
 Turn the pins off or make them smaller under Options > AddOns >
 BetterQuestPins.
 
-With [OpenMap](https://www.curseforge.com/wow/addons/openmap) and its stitched
-map, the pins of the zones around you show at once, before OpenMap switches the
-zone underneath. Without OpenMap nothing changes.
+Pins appear on zone and continent maps, but not on the world or cosmic map.
+With [OpenMap](https://www.curseforge.com/wow/addons/openmap), the stitched
+map can also place pins from neighbouring zones, including in its combat and
+controller views.
 
 ## Commands
 
@@ -33,13 +34,18 @@ zone underneath. Without OpenMap nothing changes.
 | `/bqp town` | Open the townsfolk settings |
 | `/bqp pins` | Turn quest pins on or off |
 | `/bqp why <npcID>` | Explain why an NPC has a townsfolk pin or not |
-| `/bqp perf` | How long the map redraws take |
+| `/bqp perf` | Visible, registered and pooled icons; refresh and index build times |
 
 ## Requirements
 
 [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) provides the
 quest and quest giver data. BetterQuestPins reads it at runtime and ships
 none of it.
+
+Release packages include the map libraries. To run directly from a Git
+checkout, copy `LibStub`, `CallbackHandler-1.0`, and the two HereBeDragons 2.0
+Lua files from TomTom's `libs/` into the paths listed at the top of
+`BetterQuestPins.toc`. The local `libs/` directory is ignored by Git.
 
 ## Credits
 

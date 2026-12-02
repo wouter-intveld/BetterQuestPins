@@ -5,6 +5,7 @@
     "~/.local/share/wow-api/Annotations/Core"
   ],
   "workspace.checkThirdParty": false,
+  "workspace.ignoreDir": ["libs", ".worktrees"],
   "diagnostics.globals": [
     "BetterQuestTrackerDB",
     "BetterQuestTrackerCharDB",
@@ -31,9 +32,8 @@
     "NpcDB",
     "ObjectDB",
     "BetterQuestPinsDB",
-    "BetterQuestPinsPinMixin",
-    "MapCanvasPinMixin",
-    "MapCanvasDataProviderMixin",
+    "LibStub",
+    "HBD_PINS_WORLDMAP_SHOW_WORLD",
     "WorldMapFrame",
     "UiMapPoint",
     "AVAILABLE_QUEST",
@@ -41,7 +41,6 @@
     "GetQuestGreenRange",
     "GetFactionInfoByID",
     "LOCALIZED_CLASS_NAMES_MALE",
-    "LOCALIZED_CLASS_NAMES_FEMALE",
-    "OpenMapAPI"
+    "LOCALIZED_CLASS_NAMES_FEMALE"
   ]
 }

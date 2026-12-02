@@ -14,7 +14,10 @@ local DEFAULTS = {
 }
 local db
 local mainCategory, townsCategory -- the settings pages, for /bqp
-local RequestRedraw -- defined with the data provider; the builder and the settings use it
+local RequestRedraw -- defined with the map icons; the builder and the settings use it
+local pins = LibStub("HereBeDragons-Pins-2.0")
+local pinRef = {} -- keep our registrations separate from the other addons using HBD
+local activeIcons = {}
 -- /bqp perf: how long the map redraws and the index builds take (ms)
 local perf = { last = 0, slowest = 0, count = 0, quests = 0, towns = 0 }
 
@@ -399,11 +402,12 @@ local function ExplainNpc(npcID)
             end
         end
         if WorldMapFrame:IsShown() then
-            local pins = 0
-            for pin in WorldMapFrame:EnumeratePinsByTemplate("BetterQuestPinsPinTemplate") do
-                if pin.info and pin.info.npc and pin.info.npc[NAME] == NpcDB.name(npcID) then pins = pins + 1 end
+            local visible = 0
+            for _, icon in ipairs(activeIcons) do
+                local npc = icon.info.npc
+                if npc and npc[NAME] == NpcDB.name(npcID) and icon:IsVisible() then visible = visible + 1 end
             end
-            print(("  open map %d, pins for this NPC: %d"):format(WorldMapFrame:GetMapID() or 0, pins))
+            print(("  open map %d, pins for this NPC: %d"):format(WorldMapFrame:GetMapID() or 0, visible))
         end
         print(("  area %d -> map %s, in index %d time(s)%s"):format(areaID, tostring(mapID), found,
             townsByMap and "" or " (index not built yet)"))
@@ -463,48 +467,15 @@ end
 ---------------------------------------------------------------------------
 -- Map pins
 ---------------------------------------------------------------------------
-local PIN = "BetterQuestPinsPinTemplate"
 local MAX_LINES = 10
-
-BetterQuestPinsPinMixin = CreateFromMixins(MapCanvasPinMixin)
-
--- The map sets which mouse buttons fall through a pin as it hands one out, and in
--- combat that call is blocked for addons (opening the map mid-fight). Skip it
--- then: a pin made in combat just keeps its buttons until the next redraw.
-local SetPassThrough = getmetatable(CreateFrame("Button")).__index.SetPassThroughButtons
-function BetterQuestPinsPinMixin:SetPassThroughButtons(...)
-    if not InCombatLockdown() then SetPassThrough(self, ...) end
-end
-
--- Pin frames the map has made from the template: it keeps every one for reuse, and
--- each carries a copy of the pin mixin's methods, so they are most of the memory in use.
-local pinFrames = 0
-
-function BetterQuestPinsPinMixin:OnLoad()
-    pinFrames = pinFrames + 1
-    self:SetScalingLimits(1, 1.0, 1.2)
-    self:UseFrameLevelType("PIN_FRAME_LEVEL_QUEST_PING")
-end
-
--- info: { quests = { name, ... }, gray = only gray quests } for a quest giver,
--- or { npc = entry } for townsfolk.
-function BetterQuestPinsPinMixin:OnAcquired(info)
-    self.info = info
-    if info.npc then
-        self.Texture:SetTexture(TRACKING .. info.npc[TYPE].icon)
-    else
-        self.Texture:SetAtlas("QuestNormal")
-    end
-    -- Pins are reused, so set the tint every time.
-    self.Texture:SetDesaturated(info.gray or false)
-    self.Texture:SetAlpha(info.gray and 0.75 or 1)
-end
+local iconPool = {}
 
 -- Lists everything under the cursor, since pins at one spot overlap.
-function BetterQuestPinsPinMixin:OnMouseEnter()
+local function OnMouseEnter(self)
+    if not self.info then return end
     local names, npcs = {}, {}
-    for pin in self:GetMap():EnumeratePinsByTemplate(PIN) do
-        if pin:IsMouseOver() then
+    for _, pin in ipairs(activeIcons) do
+        if pin == self or (pin:IsVisible() and pin:IsMouseOver()) then
             if pin.info.npc then
                 npcs[#npcs + 1] = pin.info.npc
             else
@@ -528,35 +499,72 @@ function BetterQuestPinsPinMixin:OnMouseEnter()
     tooltip:Show()
 end
 
-function BetterQuestPinsPinMixin:OnMouseLeave()
-    GameTooltip:Hide()
+local function OnMouseLeave(self)
+    if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
 end
 
--- Click: the game's own map waypoint, which the arrow on screen then follows.
-function BetterQuestPinsPinMixin:OnClick()
-    local x, y = self:GetPosition()
-    C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(self:GetMap():GetMapID(), x, y))
+-- Use the source zone's point even when the icon is shown on another map.
+local function OnClick(self)
+    if not self.info then return end
+    C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(self.mapID, self.mapX, self.mapY))
     C_SuperTrack.SetSuperTrackedUserWaypoint(true)
 end
 
-local DataProvider = CreateFromMixins(MapCanvasDataProviderMixin)
-
-function DataProvider:OnAdded(mapCanvas)
-    MapCanvasDataProviderMixin.OnAdded(self, mapCanvas)
-    mapCanvas:SetPinTemplateType(PIN, "BUTTON")
+local function NewIcon()
+    local icon = CreateFrame("Button", nil, UIParent)
+    icon:Hide()
+    icon:SetHitRectInsets(4, 4, 0, 0)
+    icon.Texture = icon:CreateTexture(nil, "ARTWORK")
+    icon.Texture:SetAllPoints()
+    icon:SetScript("OnEnter", OnMouseEnter)
+    icon:SetScript("OnLeave", OnMouseLeave)
+    icon:SetScript("OnHide", OnMouseLeave)
+    icon:SetScript("OnClick", OnClick)
+    icon.OnClick = OnClick -- also callable by a controller cursor
+    return icon
 end
 
--- What the map shows changes only with the map, OpenMap's stitching or a redraw
--- request (quests, level, settings): zooming refreshes the map without any of
--- those, and is then skipped. Pins worked out for a map are kept until the next
--- request, so zooming back to a map OpenMap just left places them at once.
-local generation = 0  -- bumped by every redraw request
-local drawnKey        -- what the pins on the map now were drawn for
-local cachedGeneration, pinLists = 0, {} -- map key -> { { info, x, y, size }, ... }
+local function RecycleIcon(icon)
+    icon:Hide()
+    icon:SetParent(UIParent)
+    icon:ClearAllPoints()
+    -- An alternate map view may still hold the frame until its next scan.
+    icon:SetAlpha(0)
+    icon:EnableMouse(false)
+    icon.info, icon.mapID, icon.mapX, icon.mapY = nil, nil, nil, nil
+    iconPool[#iconPool + 1] = icon
+end
 
-function DataProvider:RemoveAllData()
-    drawnKey = nil
-    self:GetMap():RemoveAllPinsByTemplate(PIN)
+local function ClearIcons()
+    if #activeIcons == 0 then return end
+    pins:RemoveAllWorldMapIcons(pinRef)
+    for _, icon in ipairs(activeIcons) do
+        RecycleIcon(icon)
+    end
+    wipe(activeIcons)
+end
+
+local function AddIcon(mapID, x, y, size, info)
+    local icon = table.remove(iconPool) or NewIcon()
+    icon:Hide()
+    icon.info, icon.mapID, icon.mapX, icon.mapY = info, mapID, x, y
+    icon:SetSize(size, size)
+    icon:SetAlpha(1)
+    icon:EnableMouse(true)
+    if info.npc then
+        icon.Texture:SetTexture(TRACKING .. info.npc[TYPE].icon)
+    else
+        icon.Texture:SetAtlas("QuestNormal")
+    end
+    -- Pins are reused, so set the tint every time.
+    icon.Texture:SetDesaturated(info.gray or false)
+    icon.Texture:SetAlpha(info.gray and 0.75 or 1)
+    if pins:AddWorldMapIconMap(pinRef, icon, mapID, x, y, HBD_PINS_WORLDMAP_SHOW_WORLD,
+        "PIN_FRAME_LEVEL_QUEST_PING") then
+        activeIcons[#activeIcons + 1] = icon
+        return true
+    end
+    RecycleIcon(icon) -- HBD has no world position for this map
 end
 
 local function QuestName(questID)
@@ -608,44 +616,6 @@ local function NearQuestPin(grid, x, y)
     return false
 end
 
----------------------------------------------------------------------------
--- OpenMap: its stitched map shows the zones around the one underneath, but only
--- switches that one once the view has rested, so pins tied to it came late. While
--- OpenMap stitches, the zones near it are drawn on its canvas too, already there.
----------------------------------------------------------------------------
-local REACH = 1                -- how far past the host map's edges, in host map widths
-local worldRects = {}          -- mapID -> { u, v, width, height } on OpenMap's world, or false
-
-local function WorldRect(mapID)
-    local r = worldRects[mapID]
-    if r == nil then
-        local u0, v0 = OpenMapAPI.WorldFromMap(mapID, 0, 0)
-        local u1, v1 = OpenMapAPI.WorldFromMap(mapID, 1, 1)
-        r = (u0 and u1 and u1 ~= u0 and v1 ~= v0) and { u0, v0, u1 - u0, v1 - v0 } or false
-        worldRects[mapID] = r
-    end
-    return r
-end
-
--- fn(mapID, toHost) for each map of `maps` near the host, toHost(x, y) giving a point
--- of that map on the host's canvas. Nothing without OpenMap, or while it isn't stitching.
-local function ForNeighbours(host, maps, fn)
-    local om = OpenMapAPI -- nil without OpenMap
-    if not (om and om.IsStitched and om.IsStitched()) then return end
-    local h = WorldRect(host)
-    if not h then return end
-    for mapID in pairs(maps) do
-        local r = mapID ~= host and WorldRect(mapID)
-        if r then
-            local ax, ay = (r[1] - h[1]) / h[3], (r[2] - h[2]) / h[4]
-            local sx, sy = r[3] / h[3], r[4] / h[4]
-            if ax + sx > -REACH and ax < 1 + REACH and ay + sy > -REACH and ay < 1 + REACH then
-                fn(mapID, function(x, y) return ax + x * sx, ay + y * sy end)
-            end
-        end
-    end
-end
-
 -- Skill line IDs of the professions and secondary skills the character has:
 -- read when first needed and again after SKILL_LINES_CHANGED; false when this
 -- client cannot say (then nothing is filtered).
@@ -661,128 +631,99 @@ local function ReadKnownSkills()
     return known
 end
 
-local function AddTownsfolkPins(out, mapID, size, questPins)
-    if not AnyTownsfolk() then return end
-    if not townsReady then
-        StartBackground() -- the pins follow when the index is done
-        return
+local function AddTownsfolkPins(mapID, size, questPins, known)
+    for _, npc in ipairs(townsByMap and townsByMap[mapID] or {}) do
+        local t, profession = npc[TYPE], npc[PROF]
+        -- A trainer Questie's lists don't know stays visible: better too many than missing.
+        local wanted = t.trainer ~= "profession" or not known or not profession or known[profession]
+        if db[t.key] and wanted and (t.trainer ~= "class" or npc[CLASS] == player.class) then
+            local x, y, pinSize = npc[X], npc[Y], size
+            if questPins and NearQuestPin(questPins, x, y) then
+                x, y, pinSize = x + NUDGE, y + NUDGE, size * 0.75
+            end
+            AddIcon(mapID, x, y, pinSize, { npc = npc })
+        end
     end
-    if db.tfOnlyMine and knownSkills == nil then knownSkills = ReadKnownSkills() end
-    local known = db.tfOnlyMine and knownSkills or nil
-    local function Draw(list, toHost)
-        for _, npc in ipairs(list) do
-            local t, profession = npc[TYPE], npc[PROF]
-            -- A trainer Questie's lists don't know stays visible: better too many than missing.
-            local wanted = t.trainer ~= "profession" or not known or not profession or known[profession]
-            if db[t.key] and wanted and (t.trainer ~= "class" or npc[CLASS] == player.class) then
-                local x, y, pinSize = npc[X], npc[Y], size
-                if toHost then x, y = toHost(x, y) end
-                if NearQuestPin(questPins, x, y) then
-                    x, y, pinSize = x + NUDGE, y + NUDGE, size * 0.75
-                end
-                out[#out + 1] = { { npc = npc }, x, y, pinSize }
+end
+
+local function AddQuestPins(mapID, size, grid)
+    for _, spot in ipairs(byMap[mapID] or {}) do
+        local names, gray = nil, true
+        for i = 3, #spot do
+            local questID = spot[i]
+            if IsAvailable(questID) then
+                names = names or {}
+                names[#names + 1] = QuestName(questID)
+                local level = Static(questID).level
+                if not (level and level < player.grayBelow) then gray = false end
+            end
+        end
+        if names then
+            local x, y = spot[1], spot[2]
+            if AddIcon(mapID, x, y, size, { quests = names, gray = gray }) and grid then
+                MarkQuestPin(grid, x, y)
             end
         end
     end
-    if townsByMap[mapID] then Draw(townsByMap[mapID]) end
-    ForNeighbours(mapID, townsByMap, function(other, toHost) Draw(townsByMap[other], toHost) end)
 end
 
-function DataProvider:RefreshAllData()
-    local mapID = self:GetMap():GetMapID()
-    local stitched = OpenMapAPI and OpenMapAPI.IsStitched and OpenMapAPI.IsStitched()
-    local key = (("%s:%s:%d"):format(tostring(mapID), tostring(stitched), generation))
-    if key == drawnKey then return end
+local function RegisterIcons()
+    local wantTowns = AnyTownsfolk()
+    if (db.showPins and not questReady) or (wantTowns and not townsReady) then StartBackground() end
+    local quests, towns = db.showPins and questReady, wantTowns and townsReady
+    if not (quests or towns) then return end
+    RefreshPlayer()
+    wipe(availableNow)
+    if quests and db.holidays and holidayDay ~= C_DateAndTime.GetCurrentCalendarTime().monthDay then ReadHolidays() end
+    if towns and db.tfOnlyMine and knownSkills == nil then knownSkills = ReadKnownSkills() end
+    local known = db.tfOnlyMine and knownSkills or nil
+    local size = db.smallPins and 16 or 22
+    local grid = {}
+
+    local function RegisterMap(mapID)
+        wipe(grid)
+        if quests then AddQuestPins(mapID, size, towns and townsByMap[mapID] and grid) end
+        if towns then AddTownsfolkPins(mapID, size, grid, known) end
+    end
+    if quests then
+        for mapID in pairs(byMap) do
+            RegisterMap(mapID)
+        end
+    end
+    if towns then
+        for mapID in pairs(townsByMap) do
+            if not quests or not byMap[mapID] then RegisterMap(mapID) end
+        end
+    end
+end
+
+-- Every icon is registered for the world map once, which also shows it on its
+-- continent and zone: HBD places them as the map changes, so zooming or a map
+-- switch (OpenMap's, between world and continent) needs nothing from us.
+-- Only changed quest/settings data registers them again, while the map shows.
+local redrawPending, dirty = false, true
+local function Redraw()
+    redrawPending = false
+    if not db or not WorldMapFrame:IsShown() then return end
+    dirty = false
     local start = debugprofilestop()
-    self:DrawAll(mapID, stitched)
-    drawnKey = key
+    ClearIcons()
+    RegisterIcons()
     perf.last = debugprofilestop() - start
     perf.slowest = math.max(perf.slowest, perf.last)
     perf.count = perf.count + 1
 end
 
-function DataProvider:DrawAll(mapID, stitched)
-    self:RemoveAllData()
-    if not db then return end
-    local info = mapID and C_Map.GetMapInfo(mapID)
-    -- Zoomed out past a zone, OpenMap puts the continent (and further out, the
-    -- world) underneath while still showing the zones: their pins are drawn on
-    -- it as neighbours.
-    local wide = info and (info.mapType == Enum.UIMapType.Continent or info.mapType == Enum.UIMapType.World)
-    if not info or (wide and not stitched)
-        or info.mapType == Enum.UIMapType.Cosmic then
-        return
-    end
-    if cachedGeneration ~= generation then
-        wipe(pinLists)
-        cachedGeneration = generation
-    end
-    local listKey = mapID .. (stitched and "s" or "")
-    local list = pinLists[listKey]
-    if not list then
-        RefreshPlayer()
-        wipe(availableNow)
-        list = {}
-        local size = db.smallPins and 16 or 22
-        AddTownsfolkPins(list, mapID, size, self:AddQuestPins(mapID, size, list))
-        pinLists[listKey] = list
-    end
-    local map = self:GetMap()
-    for _, p in ipairs(list) do
-        local pin = map:AcquirePin(PIN, p[1])
-        pin:SetPosition(p[2], p[3])
-        pin:SetSize(p[4], p[4])
-        pin:Show()
-    end
-end
-
--- Returns the grid of quest pins drawn (MarkQuestPin), so townsfolk can step aside.
-function DataProvider:AddQuestPins(mapID, size, out)
-    local grid = {}
-    if not db.showPins then return grid end
-    if not questReady then
-        StartBackground() -- the pins follow when the index is done
-        return grid
-    end
-    if db.holidays and holidayDay ~= C_DateAndTime.GetCurrentCalendarTime().monthDay then ReadHolidays() end
-    local function Draw(spots, toHost)
-        for _, spot in ipairs(spots) do
-            local names, gray = nil, true
-            for i = 3, #spot do
-                local questID = spot[i]
-                if IsAvailable(questID) then
-                    names = names or {}
-                    names[#names + 1] = QuestName(questID)
-                    local level = Static(questID).level
-                    if not (level and level < player.grayBelow) then gray = false end
-                end
-            end
-            if names then
-                local x, y = spot[1], spot[2]
-                if toHost then x, y = toHost(x, y) end
-                out[#out + 1] = { { quests = names, gray = gray }, x, y, size }
-                MarkQuestPin(grid, x, y)
-            end
-        end
-    end
-    if byMap[mapID] then Draw(byMap[mapID]) end
-    ForNeighbours(mapID, byMap, function(other, toHost) Draw(byMap[other], toHost) end)
-    return grid
-end
-
--- One redraw a frame, however many events ask, and none while the map is closed:
--- opening it redraws anyway.
-local redrawPending = false
-local function Redraw()
-    redrawPending = false
-    if WorldMapFrame:IsShown() then DataProvider:RefreshAllData() end
-end
 function RequestRedraw()
-    generation = generation + 1 -- also while closed: opening redraws then
+    dirty = true -- also while closed: opening the map registers them then
     if redrawPending or not WorldMapFrame:IsShown() then return end
     redrawPending = true
     C_Timer.After(0, Redraw)
 end
+
+WorldMapFrame:HookScript("OnShow", function()
+    if dirty then RequestRedraw() end
+end)
 
 ---------------------------------------------------------------------------
 -- Settings panel (Options > AddOns)
@@ -842,15 +783,17 @@ SlashCmdList.BETTERQUESTPINS = function(msg)
     elseif cmd == "why" and tonumber(arg) then
         ExplainNpc(tonumber(arg))
     elseif cmd == "perf" then
-        local pins, spots, spawns = 0, 0, 0
-        for _ in WorldMapFrame:EnumeratePinsByTemplate(PIN) do pins = pins + 1 end
+        local visible, spots, spawns = 0, 0, 0
+        for _, icon in ipairs(activeIcons) do
+            if icon:IsVisible() then visible = visible + 1 end
+        end
         for _, list in pairs(byMap or {}) do spots = spots + #list end
         for _, list in pairs(townsByMap or {}) do spawns = spawns + #list end
         collectgarbage("collect") -- what is held, not what is waiting to be freed
         UpdateAddOnMemoryUsage()
         Print(("memory %.1f KB after a collection; %d quest spots and %d townsfolk spawns indexed"):format(
             GetAddOnMemoryUsage(ADDON), spots, spawns))
-        Print(("pins: %d on the map now, %d more kept by the map for reuse"):format(pins, math.max(0, pinFrames - pins)))
+        Print(("pins: %d visible, %d registered, %d more pooled"):format(visible, #activeIcons, #iconPool))
         Print(("map redraw: last %.1f ms, slowest %.1f ms, %d redraws"):format(perf.last, perf.slowest, perf.count))
         Print(("index, built in the background: quests %.1f ms, townsfolk %.1f ms%s"):format(
             perf.quests, perf.towns, jobs[1] and " (still building)" or ""))
@@ -863,8 +806,6 @@ SlashCmdList.BETTERQUESTPINS = function(msg)
         print("  /bqp perf - memory, and how long the map redraws take")
     end
 end
-
-WorldMapFrame:AddDataProvider(DataProvider)
 
 -- Quest log, level, skill, reputation and spell changes alter what is available
 -- and which trainers are yours; they redraw the map while it is open.
@@ -881,6 +822,7 @@ events:SetScript("OnEvent", function(self, event, name)
         end
         RegisterSettings()
         C_Timer.After(3, StartBackground)
+        RequestRedraw() -- the map may already be open if this addon loaded on demand
         -- Calendar data loads after a request; CALENDAR_UPDATE_EVENT_LIST says it arrived.
         if C_Calendar and C_Calendar.OpenCalendar then
             self:RegisterEvent("CALENDAR_UPDATE_EVENT_LIST")
