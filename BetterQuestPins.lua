@@ -546,7 +546,16 @@ function DataProvider:OnAdded(mapCanvas)
     mapCanvas:SetPinTemplateType(PIN, "BUTTON")
 end
 
+-- What the map shows changes only with the map, OpenMap's stitching or a redraw
+-- request (quests, level, settings): zooming refreshes the map without any of
+-- those, and is then skipped. Pins worked out for a map are kept until the next
+-- request, so zooming back to a map OpenMap just left places them at once.
+local generation = 0  -- bumped by every redraw request
+local drawnKey        -- what the pins on the map now were drawn for
+local cachedGeneration, pinLists = 0, {} -- map key -> { { info, x, y, size }, ... }
+
 function DataProvider:RemoveAllData()
+    drawnKey = nil
     self:GetMap():RemoveAllPinsByTemplate(PIN)
 end
 
@@ -652,7 +661,7 @@ local function ReadKnownSkills()
     return known
 end
 
-local function AddTownsfolkPins(map, mapID, size, questPins)
+local function AddTownsfolkPins(out, mapID, size, questPins)
     if not AnyTownsfolk() then return end
     if not townsReady then
         StartBackground() -- the pins follow when the index is done
@@ -671,10 +680,7 @@ local function AddTownsfolkPins(map, mapID, size, questPins)
                 if NearQuestPin(questPins, x, y) then
                     x, y, pinSize = x + NUDGE, y + NUDGE, size * 0.75
                 end
-                local pin = map:AcquirePin(PIN, { npc = npc })
-                pin:SetPosition(x, y)
-                pin:SetSize(pinSize, pinSize)
-                pin:Show()
+                out[#out + 1] = { { npc = npc }, x, y, pinSize }
             end
         end
     end
@@ -683,31 +689,55 @@ local function AddTownsfolkPins(map, mapID, size, questPins)
 end
 
 function DataProvider:RefreshAllData()
+    local mapID = self:GetMap():GetMapID()
+    local stitched = OpenMapAPI and OpenMapAPI.IsStitched and OpenMapAPI.IsStitched()
+    local key = (("%s:%s:%d"):format(tostring(mapID), tostring(stitched), generation))
+    if key == drawnKey then return end
     local start = debugprofilestop()
-    self:DrawAll()
+    self:DrawAll(mapID, stitched)
+    drawnKey = key
     perf.last = debugprofilestop() - start
     perf.slowest = math.max(perf.slowest, perf.last)
     perf.count = perf.count + 1
 end
 
-function DataProvider:DrawAll()
+function DataProvider:DrawAll(mapID, stitched)
     self:RemoveAllData()
     if not db then return end
-    local mapID = self:GetMap():GetMapID()
     local info = mapID and C_Map.GetMapInfo(mapID)
-    if not info or info.mapType == Enum.UIMapType.Continent or info.mapType == Enum.UIMapType.World
+    -- Zoomed out past a zone, OpenMap puts the continent (and further out, the
+    -- world) underneath while still showing the zones: their pins are drawn on
+    -- it as neighbours.
+    local wide = info and (info.mapType == Enum.UIMapType.Continent or info.mapType == Enum.UIMapType.World)
+    if not info or (wide and not stitched)
         or info.mapType == Enum.UIMapType.Cosmic then
         return
     end
-    RefreshPlayer()
-    wipe(availableNow)
-    local size = db.smallPins and 16 or 22
-    local questPins = self:AddQuestPins(mapID, size)
-    AddTownsfolkPins(self:GetMap(), mapID, size, questPins)
+    if cachedGeneration ~= generation then
+        wipe(pinLists)
+        cachedGeneration = generation
+    end
+    local listKey = mapID .. (stitched and "s" or "")
+    local list = pinLists[listKey]
+    if not list then
+        RefreshPlayer()
+        wipe(availableNow)
+        list = {}
+        local size = db.smallPins and 16 or 22
+        AddTownsfolkPins(list, mapID, size, self:AddQuestPins(mapID, size, list))
+        pinLists[listKey] = list
+    end
+    local map = self:GetMap()
+    for _, p in ipairs(list) do
+        local pin = map:AcquirePin(PIN, p[1])
+        pin:SetPosition(p[2], p[3])
+        pin:SetSize(p[4], p[4])
+        pin:Show()
+    end
 end
 
 -- Returns the grid of quest pins drawn (MarkQuestPin), so townsfolk can step aside.
-function DataProvider:AddQuestPins(mapID, size)
+function DataProvider:AddQuestPins(mapID, size, out)
     local grid = {}
     if not db.showPins then return grid end
     if not questReady then
@@ -715,7 +745,6 @@ function DataProvider:AddQuestPins(mapID, size)
         return grid
     end
     if db.holidays and holidayDay ~= C_DateAndTime.GetCurrentCalendarTime().monthDay then ReadHolidays() end
-    local map = self:GetMap()
     local function Draw(spots, toHost)
         for _, spot in ipairs(spots) do
             local names, gray = nil, true
@@ -731,10 +760,7 @@ function DataProvider:AddQuestPins(mapID, size)
             if names then
                 local x, y = spot[1], spot[2]
                 if toHost then x, y = toHost(x, y) end
-                local pin = map:AcquirePin(PIN, { quests = names, gray = gray })
-                pin:SetPosition(x, y)
-                pin:SetSize(size, size)
-                pin:Show()
+                out[#out + 1] = { { quests = names, gray = gray }, x, y, size }
                 MarkQuestPin(grid, x, y)
             end
         end
@@ -752,6 +778,7 @@ local function Redraw()
     if WorldMapFrame:IsShown() then DataProvider:RefreshAllData() end
 end
 function RequestRedraw()
+    generation = generation + 1 -- also while closed: opening redraws then
     if redrawPending or not WorldMapFrame:IsShown() then return end
     redrawPending = true
     C_Timer.After(0, Redraw)
