@@ -34,6 +34,8 @@
     "BetterQuestPinsDB",
     "LibStub",
     "HBD_PINS_WORLDMAP_SHOW_WORLD",
+    "OpenMapAPI",
+    "CreateSettingsListSectionHeaderInitializer",
     "WorldMapFrame",
     "UiMapPoint",
     "AVAILABLE_QUEST",

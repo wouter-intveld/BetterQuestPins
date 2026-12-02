@@ -414,7 +414,33 @@ local function ExplainNpc(npcID)
     end
 end
 
+-- OpenMap has a townsfolk layer of its own (vendors, trainers, rare mobs, ...),
+-- fed from Questie's NPC database or one handed to it. With OpenMap loaded, BQP
+-- hands it QuestieDB's and leaves townsfolk to it: one layer, switched in
+-- OpenMap's map menu, instead of two drawing the same NPCs.
+local townsToOpenMap = false
+
+local function ProvideTownsfolk()
+    local api = OpenMapAPI
+    if not (api and api.RegisterTownsfolkProvider) then return false end
+    local pointers = {}
+    for _, npcID in ipairs(NpcDB.GetAllIds()) do pointers[npcID] = true end
+    api.RegisterTownsfolkProvider(ADDON, {
+        db = {
+            NPCPointers = pointers,
+            npcFlags = FLAGS,
+            QueryNPCSingle = function(npcID, field)
+                local get = NpcDB[field]
+                return get and get(npcID)
+            end,
+        },
+        zones = { GetUiMapIdByAreaId = function(_, areaID) return areaToMap[areaID] end },
+    })
+    return true
+end
+
 local function AnyTownsfolk()
+    if townsToOpenMap then return false end
     for _, t in ipairs(TOWNSFOLK) do
         if db[t.key] then return true end
     end
@@ -755,12 +781,18 @@ local function RegisterSettings()
     Checkbox("showGray", "Gray quests", "Also pin quests so far below your level that they show gray.")
     Checkbox("holidays", "Holiday quests", "Also pin quests of a holiday that is running today, like the Darkmoon Faire or Hallow's End.")
 
-    category = Settings.RegisterVerticalLayoutSubcategory(main, "Townsfolk")
+    local layout
+    category, layout = Settings.RegisterVerticalLayoutSubcategory(main, "Townsfolk")
     mainCategory, townsCategory = main, category
-    for _, t in ipairs(TOWNSFOLK) do
-        Checkbox(t.key, t.name, ("Pin friendly %s on the world map."):format(t.name:lower()))
+    if townsToOpenMap then
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(
+            "With OpenMap, townsfolk are in its map menu: On the map > Townsfolk."))
+    else
+        for _, t in ipairs(TOWNSFOLK) do
+            Checkbox(t.key, t.name, ("Pin friendly %s on the world map."):format(t.name:lower()))
+        end
+        Checkbox("tfOnlyMine", "Only my professions", "Profession trainers only for professions and secondary skills you have.")
     end
-    Checkbox("tfOnlyMine", "Only my professions", "Profession trainers only for professions and secondary skills you have.")
     Settings.RegisterAddOnCategory(main)
 end
 
@@ -820,6 +852,7 @@ events:SetScript("OnEvent", function(self, event, name)
         for k, v in pairs(DEFAULTS) do
             if db[k] == nil then db[k] = v end
         end
+        townsToOpenMap = ProvideTownsfolk()
         RegisterSettings()
         C_Timer.After(3, StartBackground)
         RequestRedraw() -- the map may already be open if this addon loaded on demand

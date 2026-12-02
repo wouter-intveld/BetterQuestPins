@@ -13,7 +13,10 @@ World of Warcraft Forever client.
 - Optional townsfolk pins, each type off until ticked: flight masters,
   innkeepers, repair, class trainers (your class only), profession trainers,
   bankers and stable masters. Only NPCs friendly to your faction. "Only my
-  professions" limits profession trainers to the skills you have.
+  professions" limits profession trainers to the skills you have. With
+  OpenMap, townsfolk are left to its own layer instead: BetterQuestPins hands
+  it the NPC database, so its map menu's Townsfolk section works without
+  Questie (vendors, auctioneers, spirit healers and rare mobs too).
 - Hover a pin to list its quests, coloured by difficulty. Click it to set a
   map waypoint.
 - Pins update when you accept, turn in or abandon a quest, or level up.
@@ -21,10 +24,9 @@ World of Warcraft Forever client.
 Turn the pins off or make them smaller under Options > AddOns >
 BetterQuestPins.
 
-Pins appear on zone and continent maps, but not on the world or cosmic map.
-With [OpenMap](https://www.curseforge.com/wow/addons/openmap), the stitched
-map can also place pins from neighbouring zones, including in its combat and
-controller views.
+Pins appear on zone, continent and world maps. With
+[OpenMap](https://www.curseforge.com/wow/addons/openmap), its stitched map
+places them at every zoom, including in its combat and controller views.
 
 ## Commands
 
