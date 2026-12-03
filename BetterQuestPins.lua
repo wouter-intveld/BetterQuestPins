@@ -341,8 +341,8 @@ local TRADE_GOODS = {
 -- How a type picks its NPCs: flag (an NPC flag), ids (a set of NPC IDs), items (the
 -- vendors of those items), petFood (the vendors of any pet food), rare (rare mobs)
 -- or mailbox (objects). class: only for that class. byLevel: only vendors of items
--- for your level. anyFaction: also NPCs that aren't friendly. section: a heading
--- above it in the settings. icon: a texture path or file ID; atlas: one to use first.
+-- for your level. anyFaction: also NPCs that aren't friendly. section: starts a
+-- settings page of that name, under BetterQuestPins. icon: a texture path or file ID; atlas: one to use first.
 local TOWNSFOLK = {
     { key = "tfFlight", section = "Services", flag = FLAGS.FLIGHT_MASTER, icon = TRACKING .. "FlightMaster", name = "Flight masters" },
     { key = "tfInn", flag = FLAGS.INNKEEPER, icon = TRACKING .. "Innkeeper", name = "Innkeepers" },
@@ -377,7 +377,7 @@ local TOWNSFOLK = {
     { key = "tfBags", items = BAGS, icon = 133634, name = "Bags" },
     { key = "tfPotions", items = POTIONS, icon = 134831, name = "Potions" },
     { key = "tfTradeGoods", items = TRADE_GOODS, icon = 132912, name = "Trade goods" },
-    { key = "tfRare", section = "Other", rare = true, anyFaction = true, atlas = "VignetteKillElite",
+    { key = "tfRare", section = "Rare mobs", rare = true, anyFaction = true, atlas = "VignetteKillElite",
         icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", name = "Rare mobs", tip = "Pin rare and rare elite mobs." },
 }
 for _, t in ipairs(TOWNSFOLK) do DEFAULTS[t.key] = false end
@@ -1004,15 +1004,18 @@ local function RegisterSettings()
     Checkbox("showGray", "Gray quests", "Also pin quests so far below your level that they show gray.")
     Checkbox("holidays", "Holiday quests", "Also pin quests of a holiday that is running today, like the Darkmoon Faire or Hallow's End.")
 
-    local layout
-    category, layout = Settings.RegisterVerticalLayoutSubcategory(main, "Townsfolk")
-    mainCategory, townsCategory = main, category
+    mainCategory = main
     if townsToOpenMap then
+        local layout
+        townsCategory, layout = Settings.RegisterVerticalLayoutSubcategory(main, "Townsfolk")
         layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(
             "With OpenMap, townsfolk are in its map menu: On the map > Townsfolk."))
     else
         for _, t in ipairs(TOWNSFOLK) do
-            if t.section then layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(t.section)) end
+            if t.section then
+                category = Settings.RegisterVerticalLayoutSubcategory(main, t.section)
+                townsCategory = townsCategory or category -- /bqp town opens the first
+            end
             Checkbox(t.key, t.name, t.tip or ("Pin friendly %s on the world map."):format(t.name:lower()))
             if t.key == "tfProfession" then
                 Checkbox("tfOnlyMine", "Only my professions", "Profession trainers only for professions and secondary skills you have.")
