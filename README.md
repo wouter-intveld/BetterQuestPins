@@ -10,14 +10,23 @@ World of Warcraft Forever client.
 - Holiday quests are off by default. Turn them on and only the holidays
   running today, read from the in-game calendar, get pins. World event
   quests are left out.
-- Optional townsfolk pins, each type off until ticked: flight masters,
-  innkeepers, repair, class trainers (your class only), profession trainers,
-  bankers, stable masters and mailboxes. Only those your faction can use. "Only my
-  professions" limits profession trainers to the skills you have. With
-  OpenMap, townsfolk are left to its own layer instead: BetterQuestPins hands
-  it the NPC database and the mailboxes, so its map menu's Townsfolk section
-  works without Questie (vendors, auctioneers, spirit healers and rare mobs
-  too).
+- Optional townsfolk pins, each type off until ticked. Only those your
+  faction can use.
+  - Services: flight masters, innkeepers, repair, bankers, mailboxes,
+    auctioneers, stable masters, battlemasters, guild masters, tabard
+    designers and spirit healers.
+  - Trainers: class trainers (your class only), profession trainers, weapon
+    masters, riding trainers and pet trainers (hunters only). "Only my
+    professions" limits profession trainers to the skills you have.
+  - Vendors: all vendors, or only those of ammo, food, drink, pet food,
+    reagents, poisons, bags, potions or trade goods. Ammo, food and drink
+    show for your level; pet food for what your pet eats (hunters only).
+  - Rare mobs, with their level.
+
+  With OpenMap, townsfolk are left to its own layer instead: BetterQuestPins
+  hands it the NPC, object and item database and the mailboxes, so its map
+  menu's Townsfolk section works without Questie (vendors, ammo, auctioneers,
+  spirit healers and rare mobs too).
 - Hover a pin to list its quests, coloured by difficulty. Click it to set a
   map waypoint.
 - Pins update when you accept, turn in or abandon a quest, or level up.
@@ -67,7 +76,8 @@ quest blacklist, `Blacklist.lua`, is generated from Questie's own blacklist by
 `tools/gen-blacklist.lua` and is used under the GPLv3, as Questie's license
 allows.
 
-The trainer table, `Trainers.lua`, is generated the same way from Questie's
-trainer lists by `tools/gen-trainers.lua`, also under the GPLv3. The mailbox
+The trainer tables, `Trainers.lua`, are generated the same way from Questie's
+trainer lists by `tools/gen-trainers.lua`, also under the GPLv3. The item
+lists of the vendor types in `BetterQuestPins.lua` come from Questie too. The mailbox
 list, `Mailboxes.lua`, comes from Questie's mailbox list through
 `tools/gen-mailboxes.lua`, under the same terms.

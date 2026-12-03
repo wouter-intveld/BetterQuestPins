@@ -276,6 +276,8 @@ ns.TRAINER_PROFESSION = {
     [252479] = 164,
     [253004] = 171,
     [254345] = 182,
+    [255721] = 165,
+    [255724] = 197,
     [255877] = 356,
     [255891] = 186,
     [256655] = 185,
@@ -298,6 +300,7 @@ ns.TRAINER_PROFESSION = {
     [260562] = 202,
     [265944] = 185,
     [266881] = 333,
+    [267000] = 185,
     [267324] = 393,
     [267325] = 186,
     [267326] = 182,
@@ -334,4 +337,48 @@ ns.CLASS_TRAINER = {
     [29156] = "MAGE",
     [45139] = "MAGE",
     [47253] = "MAGE",
+}
+-- Weapon masters
+ns.WEAPON_TRAINER = {
+    [2704] = true,
+    [11865] = true,
+    [11866] = true,
+    [11867] = true,
+    [11868] = true,
+    [11869] = true,
+    [11870] = true,
+    [13084] = true,
+}
+-- Riding trainers
+ns.RIDING_TRAINER = {
+    [3690] = true,
+    [4732] = true,
+    [4752] = true,
+    [4753] = true,
+    [4772] = true,
+    [4773] = true,
+    [7953] = true,
+    [7954] = true,
+    [265756] = true,
+}
+-- Hunter pet trainers
+ns.PET_TRAINER = {
+    [543] = true,
+    [2878] = true,
+    [2879] = true,
+    [3306] = true,
+    [3545] = true,
+    [3620] = true,
+    [3622] = true,
+    [3624] = true,
+    [3688] = true,
+    [3698] = true,
+    [3702] = true,
+    [4320] = true,
+    [10086] = true,
+    [10088] = true,
+    [10089] = true,
+    [10090] = true,
+    [254411] = true,
+    [258930] = true,
 }
