@@ -12,11 +12,12 @@ World of Warcraft Forever client.
   quests are left out.
 - Optional townsfolk pins, each type off until ticked: flight masters,
   innkeepers, repair, class trainers (your class only), profession trainers,
-  bankers and stable masters. Only NPCs friendly to your faction. "Only my
+  bankers, stable masters and mailboxes. Only those your faction can use. "Only my
   professions" limits profession trainers to the skills you have. With
   OpenMap, townsfolk are left to its own layer instead: BetterQuestPins hands
-  it the NPC database, so its map menu's Townsfolk section works without
-  Questie (vendors, auctioneers, spirit healers and rare mobs too).
+  it the NPC database and the mailboxes, so its map menu's Townsfolk section
+  works without Questie (vendors, auctioneers, spirit healers and rare mobs
+  too).
 - Hover a pin to list its quests, coloured by difficulty. Click it to set a
   map waypoint.
 - Pins update when you accept, turn in or abandon a quest, or level up.
@@ -67,4 +68,6 @@ quest blacklist, `Blacklist.lua`, is generated from Questie's own blacklist by
 allows.
 
 The trainer table, `Trainers.lua`, is generated the same way from Questie's
-trainer lists by `tools/gen-trainers.lua`, also under the GPLv3.
+trainer lists by `tools/gen-trainers.lua`, also under the GPLv3. The mailbox
+list, `Mailboxes.lua`, comes from Questie's mailbox list through
+`tools/gen-mailboxes.lua`, under the same terms.

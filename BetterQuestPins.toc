@@ -29,4 +29,5 @@ libs\HereBeDragons\HereBeDragons-Pins-2.0.lua
 
 Blacklist.lua
 Trainers.lua
+Mailboxes.lua
 BetterQuestPins.lua

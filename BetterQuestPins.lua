@@ -9,7 +9,7 @@ local DEFAULTS = {
     showGray = false, -- also pin gray (low-level) quests
     -- Townsfolk, each type off until ticked.
     tfFlight = false, tfInn = false, tfRepair = false, tfClass = false,
-    tfProfession = false, tfBanker = false, tfStable = false,
+    tfProfession = false, tfBanker = false, tfStable = false, tfMailbox = false,
     tfOnlyMine = false, -- profession trainers only for professions the character has
 }
 local db
@@ -317,7 +317,9 @@ local TOWNSFOLK = {
     { key = "tfProfession", flag = FLAGS.TRAINER, icon = "Profession", name = "Profession trainers", trainer = "profession" },
     { key = "tfBanker", flag = FLAGS.BANKER, icon = "Banker", name = "Bankers" },
     { key = "tfStable", flag = FLAGS.STABLEMASTER, icon = "StableMaster", name = "Stable masters" },
+    { key = "tfMailbox", icon = "Mailbox", name = "Mailboxes", mailbox = true }, -- objects, not NPCs
 }
+local MAILBOX_TYPE = TOWNSFOLK[#TOWNSFOLK]
 
 -- A townsfolk entry is an array, { x, y, type, name, sub, class, profession }: a
 -- record with named fields would cost more than twice the memory, and there are
@@ -335,13 +337,48 @@ local function TrainerClass(npcID, sub)
     end
 end
 
--- uiMapID -> list of entries (X, Y, TYPE, ... above), friendly NPCs only.
+-- The mailboxes one faction ("A" or "H") can use, split as Questie does: by the
+-- enemy groups of the object's faction template (Horde 12, Alliance 10).
+local function Mailboxes(faction)
+    local templates = LibQuestieDB.Support.Get("QuestieDB").factionTemplate or {}
+    local list = {}
+    for _, id in ipairs(ns.MAILBOXES) do
+        local enemies = templates[ObjectDB.factionID(id) or 0] or 0
+        local hordeOnly = bit.band(enemies, 12) == 0 and bit.band(enemies, 10) ~= 0
+        local allianceOnly = bit.band(enemies, 10) == 0 and bit.band(enemies, 12) ~= 0
+        if not ((faction == "A" and hordeOnly) or (faction == "H" and allianceOnly)) then
+            list[#list + 1] = id
+        end
+    end
+    return list
+end
+
+-- uiMapID -> list of entries (X, Y, TYPE, ... above), friendly NPCs and mailboxes only.
 -- Built once, in the background, when a townsfolk type is first ticked.
 local townsByMap
+
+local function AddTownsfolk(spawns, t, name, sub, class, profession)
+    for areaID, coords in pairs(spawns) do
+        local mapID = areaToMap[areaID]
+        if mapID and mapID > 0 then
+            local list = townsByMap[mapID] or {}
+            townsByMap[mapID] = list
+            for _, c in ipairs(coords) do
+                if c[1] and c[2] and c[1] >= 0 and c[2] >= 0 then
+                    list[#list + 1] = { c[1] / 100, c[2] / 100, t, name, sub, class, profession }
+                end
+            end
+        end
+    end
+end
 
 local function BuildTownsIndex()
     townsByMap = {}
     local faction = UnitFactionGroup("player") == "Alliance" and "A" or "H"
+    for _, id in ipairs(Mailboxes(faction)) do
+        local spawns = ObjectDB.spawns(id)
+        if spawns then AddTownsfolk(spawns, MAILBOX_TYPE, ObjectDB.name(id) or MINIMAP_TRACKING_MAILBOX) end
+    end
     for i, npcID in ipairs(NpcDB.GetAllIds()) do
         Pause(i)
         local flags = NpcDB.npcFlags(npcID) or 0
@@ -360,18 +397,7 @@ local function BuildTownsIndex()
             local profession = ns.TRAINER_PROFESSION[npcID]
             for _, t in ipairs(types) do
                 if not t.trainer or (t.trainer == "class") == (class ~= nil) then
-                    for areaID, coords in pairs(spawns) do
-                        local mapID = areaToMap[areaID]
-                        if mapID and mapID > 0 then
-                            local list = townsByMap[mapID] or {}
-                            townsByMap[mapID] = list
-                            for _, c in ipairs(coords) do
-                                if c[1] and c[2] and c[1] >= 0 and c[2] >= 0 then
-                                    list[#list + 1] = { c[1] / 100, c[2] / 100, t, name, sub, class, profession }
-                                end
-                            end
-                        end
-                    end
+                    AddTownsfolk(spawns, t, name, sub, class, profession)
                 end
             end
         end
@@ -433,8 +459,13 @@ local function ProvideTownsfolk()
                 local get = NpcDB[field]
                 return get and get(npcID)
             end,
+            QueryObjectSingle = function(objectID, field)
+                local get = ObjectDB[field]
+                return get and get(objectID)
+            end,
         },
         zones = { GetUiMapIdByAreaId = function(_, areaID) return areaToMap[areaID] end },
+        mailboxes = Mailboxes,
     })
     return true
 end
@@ -520,7 +551,7 @@ local function OnMouseEnter(self)
     end
     for _, npc in ipairs(npcs) do
         tooltip:AddLine(npc[NAME], 1, 1, 1)
-        tooltip:AddLine(npc[SUB] or npc[TYPE].name, 0.6, 0.6, 0.6)
+        if not npc[TYPE].mailbox then tooltip:AddLine(npc[SUB] or npc[TYPE].name, 0.6, 0.6, 0.6) end
     end
     tooltip:Show()
 end
